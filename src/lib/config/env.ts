@@ -42,7 +42,10 @@ const EnvSchema = z.object({
     z.enum(["development", "test", "production"]).default("development")
   ),
   DATABASE_URL: z.preprocess(
-    emptyToUndefined,
+    (v) =>
+      emptyToUndefined(v) ??
+      emptyToUndefined(process.env.POSTGRES_URL) ??
+      emptyToUndefined(process.env.POSTGRES_PRISMA_URL),
     z
       .string()
       .min(1, "DATABASE_URL is required")
