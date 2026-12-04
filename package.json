@@ -1,0 +1,52 @@
+{
+  "name": "reddex-pulse",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx src/lib/db/migrate.ts",
+    "db:bootstrap": "tsx src/lib/db/bootstrap.ts",
+    "worker:ingest": "tsx src/services/worker/cli.ts ingest",
+    "worker:ai": "tsx src/services/worker/cli.ts process-ai",
+    "worker:intel": "tsx src/services/worker/cli.ts sync-intel",
+    "worker:briefing": "tsx src/services/worker/cli.ts generate-briefing",
+    "worker:reconcile": "tsx src/services/worker/cli.ts reconcile",
+    "worker:auto": "tsx src/services/worker/cli.ts auto",
+    "worker:all": "tsx src/services/worker/cli.ts auto"
+  },
+  "dependencies": {
+    "clsx": "^2.1.1",
+    "drizzle-orm": "^0.45.4",
+    "fast-xml-parser": "^5.12.1",
+    "framer-motion": "^15.0.0",
+    "lucide-react": "^1.87.0",
+    "next": "16.5.0",
+    "pg": "^8.23.1",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "tailwind-merge": "^3.7.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "dotenv": "^18.0.10",
+    "drizzle-kit": "^0.31.11",
+    "eslint": "^9.29.0",
+    "eslint-config-next": "16.5.0",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.15",
+    "typescript": "^5.8.3",
+    "vitest": "^5.1.2"
+  }
+}

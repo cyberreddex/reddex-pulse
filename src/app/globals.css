@@ -1,0 +1,200 @@
+@import "tailwindcss";
+
+@theme inline {
+  /* Core Surfaces */
+  --color-bg-base: #080b0d;
+  --color-bg-secondary: #0e1318;
+  --color-bg-card: #111820;
+  --color-bg-elevated: #17212a;
+
+  /* Borders & Rules */
+  --color-border-subtle: #1d2833;
+  --color-border-strong: #2a3948;
+
+  /* Accents */
+  --color-accent-primary: #b6ff56;
+  --color-accent-primary-hover: #c8ff7d;
+  --color-accent-secondary: #36d9e8;
+  --color-alert-critical: #ff555d;
+  --color-alert-warning: #f5b942;
+
+  /* Typography */
+  --color-text-primary: #f4f7f8;
+  --color-text-secondary: #a6afba;
+  --color-text-muted: #6e7b8a;
+
+  /* Font Families */
+  --font-display: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out-strong: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+/* Pointer-tracked architectural spotlight border (fine pointers only) */
+.spotlight-surface {
+  position: relative;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .spotlight-surface::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1px;
+    background: radial-gradient(
+      340px circle at var(--mx, -400px) var(--my, -400px),
+      var(--spotlight-color, rgba(182, 255, 86, 0.55)),
+      transparent 65%
+    );
+    -webkit-mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    opacity: 0;
+    transition: opacity 180ms var(--ease-out-strong);
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .spotlight-surface:hover::before {
+    opacity: 1;
+  }
+
+  .spotlight-surface::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: radial-gradient(
+      420px circle at var(--mx, -400px) var(--my, -400px),
+      var(--spotlight-fill, rgba(182, 255, 86, 0.055)),
+      transparent 60%
+    );
+    opacity: 0;
+    transition: opacity 200ms var(--ease-out-strong);
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  .spotlight-surface:hover::after {
+    opacity: 1;
+  }
+}
+
+/* Subtle CRT/radar micro-scanline texture for editorial covers */
+.editorial-scanlines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(244, 247, 248, 0.025) 0px,
+    rgba(244, 247, 248, 0.025) 1px,
+    transparent 1px,
+    transparent 4px
+  );
+}
+
+html {
+  background-color: #080b0d;
+  color: #f4f7f8;
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: #080b0d;
+  color: #f4f7f8;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
+}
+
+h1,
+h2,
+h3,
+h4,
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+code,
+pre,
+.font-mono {
+  font-family: var(--font-mono);
+}
+
+/* Visible accessible focus rings */
+:focus-visible {
+  outline: 2px solid #b6ff56;
+  outline-offset: 2px;
+}
+
+/* Editorial hairlines */
+.editorial-rule {
+  border-color: #1d2833;
+}
+
+/* Subtle architectural grid for hero/header accents */
+.cyber-grid-surface {
+  background-image:
+    linear-gradient(to right, rgba(42, 57, 72, 0.22) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(42, 57, 72, 0.22) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+/* Breaking ticker animation */
+@keyframes pulse-ticker {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-ticker {
+  display: flex;
+  width: max-content;
+  animation: pulse-ticker 42s linear infinite;
+}
+
+.animate-ticker:hover {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-ticker {
+    animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #080b0d;
+}
+::-webkit-scrollbar-thumb {
+  background: #23303d;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #334659;
+}
