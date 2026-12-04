@@ -260,7 +260,7 @@ export async function runFullAutonomousCycle(options?: {
   const weeklyBriefing =
     recentWeekly.length === 0 ? await generateBriefingDraft("WEEKLY") : null;
 
-  const pruned = await pruneExpiredRecords(30);
+  const pruned = await pruneExpiredRecords(30, 14);
 
   return {
     ingest,
@@ -276,10 +276,14 @@ export async function runFullAutonomousCycle(options?: {
 }
 
 /**
- * Keeps a rolling 30-day feed & log window so free-tier databases (e.g. 0.5 GB Neon)
+ * Keeps a rolling retention window so free-tier databases (e.g. 0.5 GB Neon)
  * stay compact indefinitely while preserving reader bookmarks and core threat intel.
+ * Trims high-volume `source_fetch_logs` on a tighter 14-day window and clears expired sessions.
  */
-export async function pruneExpiredRecords(retentionDays = 30): Promise<{
+export async function pruneExpiredRecords(
+  retentionDays = 30,
+  fetchLogRetentionDays = 14
+): Promise<{
   storiesDeleted: number;
   rawArticlesDeleted: number;
   briefingsDeleted: number;
@@ -290,6 +294,9 @@ export async function pruneExpiredRecords(retentionDays = 30): Promise<{
 }> {
   const now = new Date();
   const cutoff = new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000);
+  const fetchLogCutoff = new Date(
+    now.getTime() - Math.min(retentionDays, fetchLogRetentionDays) * 24 * 60 * 60 * 1000
+  );
   const rawCutoff = new Date(
     now.getTime() - Math.max(retentionDays * 2, 60) * 24 * 60 * 60 * 1000
   );
@@ -322,10 +329,10 @@ export async function pruneExpiredRecords(retentionDays = 30): Promise<{
     .where(lt(briefings.periodEnd, cutoff))
     .returning({ id: briefings.id });
 
-  // 4. Delete source fetch logs & audit logs older than retentionDays
+  // 4. Delete source fetch logs older than 14 days & audit logs older than retentionDays
   const deletedFetchLogs = await db
     .delete(sourceFetchLogs)
-    .where(lt(sourceFetchLogs.startedAt, cutoff))
+    .where(lt(sourceFetchLogs.startedAt, fetchLogCutoff))
     .returning({ id: sourceFetchLogs.id });
 
   const deletedAuditLogs = await db
