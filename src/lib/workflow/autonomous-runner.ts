@@ -1,10 +1,7 @@
-import { and, desc, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, lte } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
-  auditLogs,
-  bookmarks,
   briefings,
-  indicators,
   rawArticles,
   sessions,
   sourceFetchLogs,
@@ -260,7 +257,7 @@ export async function runFullAutonomousCycle(options?: {
   const weeklyBriefing =
     recentWeekly.length === 0 ? await generateBriefingDraft("WEEKLY") : null;
 
-  const pruned = await pruneExpiredRecords(30, 14);
+  const pruned = await pruneExpiredRecords(14);
 
   return {
     ingest,
@@ -276,77 +273,23 @@ export async function runFullAutonomousCycle(options?: {
 }
 
 /**
- * Keeps a rolling retention window so free-tier databases (e.g. 0.5 GB Neon)
- * stay compact indefinitely while preserving reader bookmarks and core threat intel.
- * Trims high-volume `source_fetch_logs` on a tighter 14-day window and clears expired sessions.
+ * Automatically trims high-volume `source_fetch_logs` older than `fetchLogRetentionDays`
+ * and removes expired auth sessions on every sync, while keeping all published stories,
+ * briefings, CVEs, and threat intelligence intact.
  */
-export async function pruneExpiredRecords(
-  retentionDays = 30,
-  fetchLogRetentionDays = 14
-): Promise<{
-  storiesDeleted: number;
-  rawArticlesDeleted: number;
-  briefingsDeleted: number;
+export async function pruneExpiredRecords(fetchLogRetentionDays = 14): Promise<{
   fetchLogsDeleted: number;
-  auditLogsDeleted: number;
-  indicatorsDeleted: number;
   sessionsDeleted: number;
 }> {
   const now = new Date();
-  const cutoff = new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000);
   const fetchLogCutoff = new Date(
-    now.getTime() - Math.min(retentionDays, fetchLogRetentionDays) * 24 * 60 * 60 * 1000
-  );
-  const rawCutoff = new Date(
-    now.getTime() - Math.max(retentionDays * 2, 60) * 24 * 60 * 60 * 1000
+    now.getTime() - fetchLogRetentionDays * 24 * 60 * 60 * 1000
   );
 
-  // 1. Delete stories older than retentionDays (preserving any bookmarked by readers)
-  const deletedStories = await db
-    .delete(stories)
-    .where(
-      and(
-        lt(stories.createdAt, cutoff),
-        sql`NOT EXISTS (SELECT 1 FROM ${bookmarks} WHERE ${bookmarks.storyId} = ${stories.id})`
-      )
-    )
-    .returning({ id: stories.id });
-
-  // 2. Delete old unlinked raw articles (kept 2x retention window to prevent RSS re-ingestion)
-  const deletedRaw = await db
-    .delete(rawArticles)
-    .where(
-      and(
-        lt(rawArticles.fetchedAt, rawCutoff),
-        sql`NOT EXISTS (SELECT 1 FROM ${storySources} WHERE ${storySources.rawArticleId} = ${rawArticles.id})`
-      )
-    )
-    .returning({ id: rawArticles.id });
-
-  // 3. Delete briefings older than retentionDays
-  const deletedBriefings = await db
-    .delete(briefings)
-    .where(lt(briefings.periodEnd, cutoff))
-    .returning({ id: briefings.id });
-
-  // 4. Delete source fetch logs older than 14 days & audit logs older than retentionDays
   const deletedFetchLogs = await db
     .delete(sourceFetchLogs)
     .where(lt(sourceFetchLogs.startedAt, fetchLogCutoff))
     .returning({ id: sourceFetchLogs.id });
-
-  const deletedAuditLogs = await db
-    .delete(auditLogs)
-    .where(lt(auditLogs.createdAt, cutoff))
-    .returning({ id: auditLogs.id });
-
-  // 5. Delete expired or stale (>30d since synced) IOCs and expired auth sessions
-  const deletedIndicators = await db
-    .delete(indicators)
-    .where(
-      or(lt(indicators.expiresAt, now), lt(indicators.createdAt, cutoff))
-    )
-    .returning({ id: indicators.id });
 
   const deletedSessions = await db
     .delete(sessions)
@@ -354,12 +297,7 @@ export async function pruneExpiredRecords(
     .returning({ id: sessions.id });
 
   return {
-    storiesDeleted: deletedStories.length,
-    rawArticlesDeleted: deletedRaw.length,
-    briefingsDeleted: deletedBriefings.length,
     fetchLogsDeleted: deletedFetchLogs.length,
-    auditLogsDeleted: deletedAuditLogs.length,
-    indicatorsDeleted: deletedIndicators.length,
     sessionsDeleted: deletedSessions.length,
   };
 }
