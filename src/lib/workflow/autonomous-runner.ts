@@ -1,8 +1,13 @@
-import { and, desc, eq, gte, inArray, lte } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
+  auditLogs,
+  bookmarks,
   briefings,
+  indicators,
   rawArticles,
+  sessions,
+  sourceFetchLogs,
   sources,
   stories,
   storySources,
@@ -255,6 +260,8 @@ export async function runFullAutonomousCycle(options?: {
   const weeklyBriefing =
     recentWeekly.length === 0 ? await generateBriefingDraft("WEEKLY") : null;
 
+  const pruned = await pruneExpiredRecords(30);
+
   return {
     ingest,
     requeuedFallbacks,
@@ -264,5 +271,88 @@ export async function runFullAutonomousCycle(options?: {
     intel,
     dailyBriefing,
     weeklyBriefing,
+    pruned,
+  };
+}
+
+/**
+ * Keeps a rolling 30-day feed & log window so free-tier databases (e.g. 0.5 GB Neon)
+ * stay compact indefinitely while preserving reader bookmarks and core threat intel.
+ */
+export async function pruneExpiredRecords(retentionDays = 30): Promise<{
+  storiesDeleted: number;
+  rawArticlesDeleted: number;
+  briefingsDeleted: number;
+  fetchLogsDeleted: number;
+  auditLogsDeleted: number;
+  indicatorsDeleted: number;
+  sessionsDeleted: number;
+}> {
+  const now = new Date();
+  const cutoff = new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000);
+  const rawCutoff = new Date(
+    now.getTime() - Math.max(retentionDays * 2, 60) * 24 * 60 * 60 * 1000
+  );
+
+  // 1. Delete stories older than retentionDays (preserving any bookmarked by readers)
+  const deletedStories = await db
+    .delete(stories)
+    .where(
+      and(
+        lt(stories.createdAt, cutoff),
+        sql`NOT EXISTS (SELECT 1 FROM ${bookmarks} WHERE ${bookmarks.storyId} = ${stories.id})`
+      )
+    )
+    .returning({ id: stories.id });
+
+  // 2. Delete old unlinked raw articles (kept 2x retention window to prevent RSS re-ingestion)
+  const deletedRaw = await db
+    .delete(rawArticles)
+    .where(
+      and(
+        lt(rawArticles.fetchedAt, rawCutoff),
+        sql`NOT EXISTS (SELECT 1 FROM ${storySources} WHERE ${storySources.rawArticleId} = ${rawArticles.id})`
+      )
+    )
+    .returning({ id: rawArticles.id });
+
+  // 3. Delete briefings older than retentionDays
+  const deletedBriefings = await db
+    .delete(briefings)
+    .where(lt(briefings.periodEnd, cutoff))
+    .returning({ id: briefings.id });
+
+  // 4. Delete source fetch logs & audit logs older than retentionDays
+  const deletedFetchLogs = await db
+    .delete(sourceFetchLogs)
+    .where(lt(sourceFetchLogs.startedAt, cutoff))
+    .returning({ id: sourceFetchLogs.id });
+
+  const deletedAuditLogs = await db
+    .delete(auditLogs)
+    .where(lt(auditLogs.createdAt, cutoff))
+    .returning({ id: auditLogs.id });
+
+  // 5. Delete expired or stale (>30d since synced) IOCs and expired auth sessions
+  const deletedIndicators = await db
+    .delete(indicators)
+    .where(
+      or(lt(indicators.expiresAt, now), lt(indicators.createdAt, cutoff))
+    )
+    .returning({ id: indicators.id });
+
+  const deletedSessions = await db
+    .delete(sessions)
+    .where(lt(sessions.expiresAt, now))
+    .returning({ id: sessions.id });
+
+  return {
+    storiesDeleted: deletedStories.length,
+    rawArticlesDeleted: deletedRaw.length,
+    briefingsDeleted: deletedBriefings.length,
+    fetchLogsDeleted: deletedFetchLogs.length,
+    auditLogsDeleted: deletedAuditLogs.length,
+    indicatorsDeleted: deletedIndicators.length,
+    sessionsDeleted: deletedSessions.length,
   };
 }
