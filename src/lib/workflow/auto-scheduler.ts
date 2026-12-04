@@ -73,7 +73,7 @@ export async function runSyncIfStale(force = false): Promise<{
  * Non-blocking fire-and-forget trigger for SSR pages so visitors never wait on feeds.
  */
 export function triggerBackgroundSyncIfStale(): void {
-  if (process.env.NODE_ENV === "test") return;
+  if (process.env.NODE_ENV === "test" || process.env.VERCEL) return;
   if (globalThis.__reddexSyncInFlight) return;
   void runSyncIfStale(false).catch(() => {});
 }

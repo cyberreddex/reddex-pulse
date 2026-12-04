@@ -43,5 +43,9 @@ jobs:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
           AUTO_PUBLISH_ENABLED: "true"
         run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::DATABASE_URL secret is not configured in GitHub Actions Secrets."
+            exit 1
+          fi
           JOB="${{ github.event.inputs.job || 'auto' }}"
           pnpm tsx src/services/worker/cli.ts "$JOB"
