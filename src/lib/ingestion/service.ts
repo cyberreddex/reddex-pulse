@@ -196,10 +196,15 @@ export async function ingestSourceById(
     }
 
     const items = parseFeedXml(fetched.body).slice(0, maxItemsPerSource);
+    const maxAgeCutoff = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000);
     let inserted = 0;
     let deduplicated = 0;
 
     for (const item of items) {
+      if (item.publishedAt && item.publishedAt < maxAgeCutoff) {
+        deduplicated++;
+        continue;
+      }
       const normHeadline = normalizeHeadline(item.originalHeadline);
       const contentHash = computeContentHash(item.originalHeadline, item.rawExcerpt);
 

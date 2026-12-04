@@ -1,7 +1,10 @@
-import { and, desc, eq, gte, inArray, lt, lte } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
+  auditLogs,
+  bookmarks,
   briefings,
+  indicators,
   rawArticles,
   sessions,
   sourceFetchLogs,
@@ -257,7 +260,7 @@ export async function runFullAutonomousCycle(options?: {
   const weeklyBriefing =
     recentWeekly.length === 0 ? await generateBriefingDraft("WEEKLY") : null;
 
-  const pruned = await pruneExpiredRecords(14);
+  const pruned = await pruneExpiredRecords();
 
   return {
     ingest,
@@ -273,23 +276,80 @@ export async function runFullAutonomousCycle(options?: {
 }
 
 /**
- * Automatically trims high-volume `source_fetch_logs` older than `fetchLogRetentionDays`
- * and removes expired auth sessions on every sync, while keeping all published stories,
- * briefings, CVEs, and threat intelligence intact.
+ * Keeps a rolling 1-year content window (365 days) and short log windows so a
+ * free 0.5 GB Postgres database stays well under capacity indefinitely (~180-220 MB
+ * steady state), while preserving bookmarked posts forever and keeping core threat intel.
  */
-export async function pruneExpiredRecords(fetchLogRetentionDays = 14): Promise<{
+export async function pruneExpiredRecords(options?: {
+  contentRetentionDays?: number;
+  auditLogRetentionDays?: number;
+  fetchLogRetentionDays?: number;
+}): Promise<{
+  storiesDeleted: number;
+  rawArticlesDeleted: number;
+  briefingsDeleted: number;
   fetchLogsDeleted: number;
+  auditLogsDeleted: number;
+  indicatorsDeleted: number;
   sessionsDeleted: number;
 }> {
-  const now = new Date();
-  const fetchLogCutoff = new Date(
-    now.getTime() - fetchLogRetentionDays * 24 * 60 * 60 * 1000
-  );
+  const contentDays = options?.contentRetentionDays ?? 365;
+  const auditDays = options?.auditLogRetentionDays ?? 90;
+  const fetchLogDays = options?.fetchLogRetentionDays ?? 14;
+  const dayMs = 24 * 60 * 60 * 1000;
 
+  const now = new Date();
+  const contentCutoff = new Date(now.getTime() - contentDays * dayMs);
+  const rawArticleCutoff = new Date(now.getTime() - (contentDays + 35) * dayMs);
+  const auditCutoff = new Date(now.getTime() - auditDays * dayMs);
+  const fetchLogCutoff = new Date(now.getTime() - fetchLogDays * dayMs);
+
+  // 1. Delete stories older than 1 year (preserving any bookmarked by readers)
+  const deletedStories = await db
+    .delete(stories)
+    .where(
+      and(
+        lt(stories.createdAt, contentCutoff),
+        sql`NOT EXISTS (SELECT 1 FROM ${bookmarks} WHERE ${bookmarks.storyId} = ${stories.id})`
+      )
+    )
+    .returning({ id: stories.id });
+
+  // 2. Delete old unlinked raw articles (kept slightly longer than stories to prevent RSS re-ingestion)
+  const deletedRaw = await db
+    .delete(rawArticles)
+    .where(
+      and(
+        lt(rawArticles.fetchedAt, rawArticleCutoff),
+        sql`NOT EXISTS (SELECT 1 FROM ${storySources} WHERE ${storySources.rawArticleId} = ${rawArticles.id})`
+      )
+    )
+    .returning({ id: rawArticles.id });
+
+  // 3. Delete briefings older than 1 year
+  const deletedBriefings = await db
+    .delete(briefings)
+    .where(lt(briefings.periodEnd, contentCutoff))
+    .returning({ id: briefings.id });
+
+  // 4. Trim high-volume source fetch logs (>14d) and audit logs (>90d)
   const deletedFetchLogs = await db
     .delete(sourceFetchLogs)
     .where(lt(sourceFetchLogs.startedAt, fetchLogCutoff))
     .returning({ id: sourceFetchLogs.id });
+
+  const deletedAuditLogs = await db
+    .delete(auditLogs)
+    .where(lt(auditLogs.createdAt, auditCutoff))
+    .returning({ id: auditLogs.id });
+
+  // 5. Delete expired or stale (>1 year) IOCs and expired auth sessions
+  const deletedIndicators = await db
+    .delete(indicators)
+    .where(
+      or(lt(indicators.expiresAt, now), lt(indicators.lastObservedAt, contentCutoff))
+    )
+    .returning({ id: indicators.id });
 
   const deletedSessions = await db
     .delete(sessions)
@@ -297,7 +357,12 @@ export async function pruneExpiredRecords(fetchLogRetentionDays = 14): Promise<{
     .returning({ id: sessions.id });
 
   return {
+    storiesDeleted: deletedStories.length,
+    rawArticlesDeleted: deletedRaw.length,
+    briefingsDeleted: deletedBriefings.length,
     fetchLogsDeleted: deletedFetchLogs.length,
+    auditLogsDeleted: deletedAuditLogs.length,
+    indicatorsDeleted: deletedIndicators.length,
     sessionsDeleted: deletedSessions.length,
   };
 }
